@@ -1,0 +1,138 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Control_app_v1.ViewModels"
+        xmlns:local="using:Control_app_v1.Views"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
+        x:Class="Control_app_v1.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="Robot Controller"
+        Width="1200" Height="700" MinWidth="800" MinHeight="550"
+        Closing="OnWindowClosing">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Grid Margin="12" ColumnDefinitions="*,*,300" RowDefinitions="Auto,*,Auto">
+        <Grid Grid.Row="0" Grid.ColumnSpan="2" ColumnDefinitions="Auto,220,Auto,100,Auto,90,*,Auto" RowDefinitions="Auto,Auto,Auto" Margin="0,0,0,12">
+            <Label Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Content="IP:" />
+            <TextBox Grid.Row="0" Grid.Column="1" Margin="4" Text="{Binding Ip, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <Label Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" Content="Port:" />
+            <TextBox Grid.Row="0" Grid.Column="3" Margin="4" Text="{Binding Port, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <Button Grid.Row="0" Grid.Column="7" Margin="8,4,0,4" Padding="20,6" Content="Connect" Command="{Binding ConnectCommand}" />
+
+            <TextBlock Grid.Row="1" Grid.Column="1" Margin="4,0" Foreground="Red" FontSize="11" Text="{Binding IpError}" />
+            <TextBlock Grid.Row="1" Grid.Column="3" Margin="4,0" Foreground="Red" FontSize="11" Text="{Binding PortError}" />
+
+            <Label Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Content="Speed:" />
+            <TextBox Grid.Row="2" Grid.Column="1" Width="70" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4" Text="{Binding Speed, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Margin="82,0,0,0" VerticalAlignment="Center" Foreground="Red" FontSize="11" Text="{Binding SpeedError}" />
+            <Slider Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="4" Margin="8,0" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding Speed, Mode=TwoWay}" />
+        </Grid>
+
+        <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,12,12" RowDefinitions="*,*,*,*" ColumnDefinitions="*,*">
+            <local:MotorHoldButton Grid.Row="0" Grid.Column="0" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="4" Axis="Axis1" Direction="Left" MotorPressed="OnMotorPressed" MotorReleased="OnMotorReleased" Content="M 1 Left" FontSize="24" />
+            <local:MotorHoldButton Grid.Row="0" Grid.Column="1" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="4" Axis="Axis1" Direction="Right" MotorPressed="OnMotorPressed" MotorReleased="OnMotorReleased" Content="M 1 Right" FontSize="24" />
+            <local:MotorHoldButton Grid.Row="1" Grid.Column="0" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="4" Axis="Axis2" Direction="Left" MotorPressed="OnMotorPressed" MotorReleased="OnMotorReleased" Content="M 2 Left" FontSize="24" />
+            <local:MotorHoldButton Grid.Row="1" Grid.Column="1" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="4" Axis="Axis2" Direction="Right" MotorPressed="OnMotorPressed" MotorReleased="OnMotorReleased" Content="M 2 Right" FontSize="24" />
+            <local:MotorHoldButton Grid.Row="2" Grid.Column="0" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="4" Axis="Axis3" Direction="Left" MotorPressed="OnMotorPressed" MotorReleased="OnMotorReleased" Content="M 3 Left" FontSize="24" />
+            <local:MotorHoldButton Grid.Row="2" Grid.Column="1" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="4" Axis="Axis3" Direction="Right" MotorPressed="OnMotorPressed" MotorReleased="OnMotorReleased" Content="M 3 Right" FontSize="24" />
+            <local:MotorHoldButton Grid.Row="3" Grid.Column="0" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="4" Axis="Axis4" Direction="Left" MotorPressed="OnMotorPressed" MotorReleased="OnMotorReleased" Content="M 4 Left" FontSize="24"/>
+            <local:MotorHoldButton Grid.Row="3" Grid.Column="1" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" Margin="4" Axis="Axis4" Direction="Right" MotorPressed="OnMotorPressed" MotorReleased="OnMotorReleased" Content="M 4 Right" FontSize="24"/>
+        </Grid>
+
+        
+        <Grid Grid.Row="1" Grid.Column="2" RowDefinitions="Auto,*">
+            <TextBlock Grid.Row="0" Text="Robot Status" FontSize="18" FontWeight="Bold" Margin="0,0,0,6" />
+            <Border Grid.Row="1" BorderBrush="Gray" BorderThickness="1" Padding="6">
+                <ScrollViewer x:Name="LogScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding LogLines}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontFamily="Cascadia Mono,Consolas,monospace" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <Button Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="1"  VerticalAlignment="Stretch" HorizontalAlignment="Stretch" MinHeight="70" FontSize="28" FontWeight="Bold" Command="{Binding StopAllCommand}">
+            <Label Content="STOP" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="28" FontWeight="Bold"/>
+        </Button>
+        <StackPanel Grid.Row="2" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Stretch" Margin="0,0,0,0">
+            <ToggleSwitch VerticalAlignment="Center" Content="Green" IsChecked="{Binding GreenLedOn, Mode=TwoWay}" Margin="10,0,10,0"/>
+            <ToggleSwitch VerticalAlignment="Center" Content="Red" IsChecked="{Binding RedLedOn, Mode=TwoWay}" Margin="10,0,10,0"/>
+            <ToggleSwitch VerticalAlignment="Center" Content="Yellow" IsChecked="{Binding YellowLedOn, Mode=TwoWay}" Margin="10,0,10,0"/>
+        </StackPanel>
+        <StackPanel Grid.Row="1" Grid.Column="0">
+            <TextBlock Text="PID settings" FontSize="18" FontWeight="Bold"/>
+            <CheckBox Content="Update in real time" IsChecked="{Binding UpdateRealTime, Mode=TwoWay}"/>
+            <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto">
+                <Label Grid.Row="0" Grid.Column="1" Content="Position:" VerticalAlignment="Center"/>
+                <Label Grid.Row="0" Grid.Column="3" Content="Setpoint:" VerticalAlignment="Center"/>
+                <Label Grid.Row="1" Grid.Column="0" Content="Axis 1" VerticalAlignment="Center"/>
+                <Label Grid.Row="2" Grid.Column="0" Content="Axis 2" VerticalAlignment="Center"/>
+                <Label Grid.Row="3" Grid.Column="0" Content="Axis 3" VerticalAlignment="Center"/>
+                <Label Grid.Row="4" Grid.Column="0" Content="Axis 4" VerticalAlignment="Center"/>
+                <Label Grid.Row="5" Grid.Column="0" Content="Axis 5" VerticalAlignment="Center"/>
+                <TextBox Grid.Row="1" Grid.Column="1" Margin="4" IsReadOnly="True" Text="{Binding Position1}"/>
+                <TextBox Grid.Row="2" Grid.Column="1" Margin="4" IsReadOnly="True" Text="{Binding Position2}"/>
+                <TextBox Grid.Row="3" Grid.Column="1" Margin="4" IsReadOnly="True" Text="{Binding Position3}"/>
+                <TextBox Grid.Row="4" Grid.Column="1" Margin="4" IsReadOnly="True" Text="{Binding Position4}"/>
+                <TextBox Grid.Row="5" Grid.Column="1" Margin="4" IsReadOnly="True" Text="{Binding Position5}"/>
+                <StackPanel Grid.Row="1" Grid.Column="3" Orientation="Horizontal">
+                    <Button Content="-" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="0:-10"/>
+                    <TextBox Width="72" Margin="4" Text="{Binding Setpoint1, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Button Content="+" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="0:10"/>
+                </StackPanel>
+                <StackPanel Grid.Row="2" Grid.Column="3" Orientation="Horizontal">
+                    <Button Content="-" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="1:-10"/>
+                    <TextBox Width="72" Margin="4" Text="{Binding Setpoint2, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Button Content="+" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="1:10"/>
+                </StackPanel>
+                <StackPanel Grid.Row="3" Grid.Column="3" Orientation="Horizontal">
+                    <Button Content="-" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="2:-10"/>
+                    <TextBox Width="72" Margin="4" Text="{Binding Setpoint3, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Button Content="+" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="2:10"/>
+                </StackPanel>
+                <StackPanel Grid.Row="4" Grid.Column="3" Orientation="Horizontal">
+                    <Button Content="-" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="3:-10"/>
+                    <TextBox Width="72" Margin="4" Text="{Binding Setpoint4, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Button Content="+" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="3:10"/>
+                </StackPanel>
+                <StackPanel Grid.Row="5" Grid.Column="3" Orientation="Horizontal">
+                    <Button Content="-" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="4:-10"/>
+                    <TextBox Width="72" Margin="4" Text="{Binding Setpoint5, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <Button Content="+" Margin="4" Command="{Binding AdjustSetpointCommand}" CommandParameter="4:10"/>
+                </StackPanel>
+                <TextBlock Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="4" Text="{Binding SetpointError}" Foreground="Red" FontSize="11" Margin="4" TextWrapping="Wrap"/>
+                <StackPanel Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="4" Orientation="Horizontal" HorizontalAlignment="Center" Margin="4">
+                    <Button Content="Enable PID" FontSize="12" FontWeight="Bold" Command="{Binding EnablePidCommand}" Margin="3"/>
+                    <Button Content="Disable PID" FontSize="12" FontWeight="Bold" Command="{Binding DisablePidCommand}" Margin="3"/>
+                </StackPanel>
+                <StackPanel Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="4" Orientation="Horizontal" HorizontalAlignment="Center" Margin="4">
+                    <Button Content="Read setpoints" FontSize="12" FontWeight="Bold" Command="{Binding ReadSetpointsCommand}" Margin="3"/>
+                    <Button Content="Update setpoints" FontSize="12" FontWeight="Bold" Command="{Binding UpdateSetpointsCommand}" Margin="3"/>
+                </StackPanel>
+                <StackPanel Grid.Row="9" Grid.Column="0" Grid.ColumnSpan="4" Margin="4,8,4,4" Spacing="4">
+                    <TextBlock Text="Messages from device" FontSize="16" FontWeight="Bold"/>
+                    <Border BorderBrush="Gray" BorderThickness="1" Padding="6" Height="120">
+                        <ScrollViewer x:Name="DeviceMessageScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding DeviceMessages}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </Grid>
+</Window>

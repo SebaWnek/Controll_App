@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Control_app_v1 (Debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build Control_app_v1",
+      "program": "${workspaceFolder}/Control_app_v1/bin/Debug/net10.0/Control_app_v1.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/Control_app_v1",
+      "console": "internalConsole",
+      "stopAtEntry": false
+    }
+  ]
+}
