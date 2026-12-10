@@ -20,7 +20,8 @@ public enum CommandCode : byte
     PidSetSetpointAll = 0x4D,
     Telemetry = 0x4E,
     InfoMessage = 0x4F,
-    ErrorMessage = 0x50
+    ErrorMessage = 0x50,
+    KinematicsSetTargetPosition = 0x51
 }
 
 public enum LedId : byte { Green = 0x41, Red = 0x42, Yellow = 0x43 }
@@ -29,6 +30,14 @@ public enum MotorDirection : byte { Left = 0, Right = 1 }
 
 public readonly record struct MotorSetSpeedData(MotorAxis Axis, MotorDirection Direction, byte Speed);
 public readonly record struct LedToggleData(LedId Led, bool TurnOn);
+public enum KinematicsPrecision : int { Coarse = 0, Medium = 1, Fine = 2 }
+public readonly record struct KinematicsTargetPositionData(
+    float PositionX,
+    float PositionY,
+    float PositionZ,
+    float OrientationX,
+    float OrientationY,
+    KinematicsPrecision Precision);
 
 /// <summary>Wire format defined by UDP_PROTOCOL_H.</summary>
 public static class UdpProtocol
@@ -74,6 +83,21 @@ public static class UdpProtocol
         return payload;
     }
 
+    public static byte[] EncodeKinematicsTargetPosition(KinematicsTargetPositionData data)
+    {
+        if (data.Precision is not (KinematicsPrecision.Coarse or KinematicsPrecision.Medium or KinematicsPrecision.Fine))
+            throw new ArgumentOutOfRangeException(nameof(data), "Kinematics precision must be coarse, medium, or fine.");
+
+        var payload = new byte[24];
+        WriteSingleLittleEndian(payload, 0, data.PositionX);
+        WriteSingleLittleEndian(payload, 4, data.PositionY);
+        WriteSingleLittleEndian(payload, 8, data.PositionZ);
+        WriteSingleLittleEndian(payload, 12, data.OrientationX);
+        WriteSingleLittleEndian(payload, 16, data.OrientationY);
+        BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(20), (int)data.Precision);
+        return payload;
+    }
+
     public static bool TryParse(byte[] message, out CommandCode code, out bool emergency, out ReadOnlyMemory<byte> payload)
     {
         code = default;
@@ -95,6 +119,9 @@ public static class UdpProtocol
             positions[index] = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(index * 2, 2));
         return positions;
     }
+
+    private static void WriteSingleLittleEndian(byte[] destination, int offset, float value) =>
+        BinaryPrimitives.WriteInt32LittleEndian(destination.AsSpan(offset), BitConverter.SingleToInt32Bits(value));
 
     public static string DecodeText(ReadOnlySpan<byte> payload)
     {
