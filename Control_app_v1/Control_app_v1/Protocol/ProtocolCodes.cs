@@ -21,7 +21,10 @@ public enum CommandCode : byte
     Telemetry = 0x4E,
     InfoMessage = 0x4F,
     ErrorMessage = 0x50,
-    KinematicsSetTargetPosition = 0x51
+    KinematicsSetTargetPosition = 0x51,
+    MotorsSetMaxSpeed = 0x52,
+    KinematicsStop = 0x53,
+    KinematicsStart = 0x54
 }
 
 public enum LedId : byte { Green = 0x41, Red = 0x42, Yellow = 0x43 }
@@ -30,6 +33,14 @@ public enum MotorDirection : byte { Left = 0, Right = 1 }
 
 public readonly record struct MotorSetSpeedData(MotorAxis Axis, MotorDirection Direction, byte Speed);
 public readonly record struct LedToggleData(LedId Led, bool TurnOn);
+public readonly record struct KinematicsVector3(float X, float Y, float Z);
+public readonly record struct KinematicsOrientation(float Alpha, float Beta);
+public readonly record struct TelemetryData(
+    ushort[] AxisAngles,
+    KinematicsVector3 CurrentPosition,
+    KinematicsOrientation CurrentOrientation,
+    KinematicsVector3 TargetPosition,
+    KinematicsOrientation TargetOrientation);
 public enum KinematicsPrecision : int { Coarse = 0, Medium = 1, Fine = 2 }
 public readonly record struct KinematicsTargetPositionData(
     float PositionX,
@@ -46,6 +57,7 @@ public static class UdpProtocol
     public const int HeaderSize = 4;
     public const int TextSize = 64;
     public const int EmergencyFlagOffset = 1;
+    public const int TelemetryPayloadSize = 52;
 
     public static byte[] CreateMessage(CommandCode code, ReadOnlySpan<byte> payload = default, bool emergency = false)
     {
@@ -62,6 +74,7 @@ public static class UdpProtocol
     public static byte[] EncodeLedToggle(LedId led, bool turnOn) => [(byte)led, turnOn ? (byte)1 : (byte)0];
 
     public static byte[] EncodeMotorSpeed(MotorSetSpeedData data) => [(byte)data.Axis, (byte)data.Direction, data.Speed];
+    public static byte[] EncodeMotorsMaxSpeed(byte speed) => [speed];
 
     public static byte[] EncodeSetpoint(byte axis, ushort setpoint)
     {
@@ -112,16 +125,30 @@ public static class UdpProtocol
         return true;
     }
 
-    public static ushort[] DecodeTelemetry(ReadOnlySpan<byte> payload)
+    public static TelemetryData DecodeTelemetry(ReadOnlySpan<byte> payload)
     {
-        var positions = new ushort[5];
-        for (var index = 0; index < positions.Length; index++)
-            positions[index] = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(index * 2, 2));
-        return positions;
+        if (payload.Length < TelemetryPayloadSize)
+            throw new ArgumentException($"Telemetry payload must contain at least {TelemetryPayloadSize} bytes.", nameof(payload));
+
+        var axisAngles = new ushort[5];
+        for (var index = 0; index < axisAngles.Length; index++)
+            axisAngles[index] = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(index * sizeof(ushort), sizeof(ushort)));
+
+        return new TelemetryData(
+            axisAngles,
+            new KinematicsVector3(ReadSingleLittleEndian(payload, 12), ReadSingleLittleEndian(payload, 16), ReadSingleLittleEndian(payload, 20)),
+            new KinematicsOrientation(ReadSingleLittleEndian(payload, 24), ReadSingleLittleEndian(payload, 28)),
+            new KinematicsVector3(ReadSingleLittleEndian(payload, 32), ReadSingleLittleEndian(payload, 36), ReadSingleLittleEndian(payload, 40)),
+            new KinematicsOrientation(ReadSingleLittleEndian(payload, 44), ReadSingleLittleEndian(payload, 48)));
     }
 
     private static void WriteSingleLittleEndian(byte[] destination, int offset, float value) =>
         BinaryPrimitives.WriteInt32LittleEndian(destination.AsSpan(offset), BitConverter.SingleToInt32Bits(value));
+
+    private static float ReadSingleLittleEndian(ReadOnlySpan<byte> source, int offset) =>
+        BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(source.Slice(offset, sizeof(float))));
+
+    public static double DecodeAngleDegrees(ushort value) => (value / (double)0xFFF * 360.0) - 180.0;
 
     public static string DecodeText(ReadOnlySpan<byte> payload)
     {

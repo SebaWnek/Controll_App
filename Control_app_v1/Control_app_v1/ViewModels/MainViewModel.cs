@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Control_app_v1.Models;
 using Control_app_v1.Protocol;
 using Control_app_v1.Services;
 
@@ -33,6 +34,23 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     [ObservableProperty] private string position3 = "0";
     [ObservableProperty] private string position4 = "0";
     [ObservableProperty] private string position5 = "0";
+    [ObservableProperty] private string currentX = "0";
+    [ObservableProperty] private string currentY = "0";
+    [ObservableProperty] private string currentZ = "0";
+    [ObservableProperty] private string currentAlpha = "0";
+    [ObservableProperty] private string currentBeta = "0";
+    [ObservableProperty] private string targetX = "0";
+    [ObservableProperty] private string targetY = "0";
+    [ObservableProperty] private string targetZ = "0";
+    [ObservableProperty] private string targetAlpha = "0";
+    [ObservableProperty] private string targetBeta = "0";
+    [ObservableProperty] private string setX = "0";
+    [ObservableProperty] private string setY = "0";
+    [ObservableProperty] private string setZ = "0";
+    [ObservableProperty] private string setAlpha = "0";
+    [ObservableProperty] private string setBeta = "0";
+    [ObservableProperty] private string? kinematicsError;
+    [ObservableProperty] private double[] armAngles = ArmConfiguration.DefaultAnglesDegrees.ToArray();
     [ObservableProperty] private string setpoint1 = "0";
     [ObservableProperty] private string setpoint2 = "0";
     [ObservableProperty] private string setpoint3 = "0";
@@ -62,7 +80,17 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         PortError = IsValidPort(value) ? null : "Port must be an integer from 0 to 65535.";
         ConnectCommand.NotifyCanExecuteChanged();
     }
-    partial void OnSpeedChanged(int value) => SpeedError = value is >= 0 and <= 100 ? null : "Speed must be an integer from 0 to 100.";
+    partial void OnSpeedChanged(int value)
+    {
+        if (value is < 0 or > 100)
+        {
+            SpeedError = "Speed must be an integer from 0 to 100.";
+            return;
+        }
+
+        SpeedError = null;
+        _ = SendMaxSpeedAsync((byte)value);
+    }
     partial void OnGreenLedOnChanged(bool value) => _ = SendLedToggleAsync(LedId.Green, value);
     partial void OnRedLedOnChanged(bool value) => _ = SendLedToggleAsync(LedId.Red, value);
     partial void OnYellowLedOnChanged(bool value) => _ = SendLedToggleAsync(LedId.Yellow, value);
@@ -94,6 +122,84 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (!TryGetDestination(out var address, out var port)) return;
         var data = new MotorSetSpeedData(motor.Axis, motor.Direction, 0);
         await SendAsync(UdpProtocol.CreateMessage(CommandCode.MotorSetSpeed, UdpProtocol.EncodeMotorSpeed(data)), address, port);
+    }
+
+    [RelayCommand]
+    private async Task StartKinematicsAsync() => await SendCommandAsync(CommandCode.KinematicsStart);
+
+    [RelayCommand]
+    private async Task StopKinematicsAsync() => await SendCommandAsync(CommandCode.KinematicsStop);
+
+    [RelayCommand]
+    private async Task AddKinematicsPositionAsync()
+    {
+        if (!TryReadKinematicsTarget(out var target))
+            return;
+
+        if (!TryGetDestination(out var address, out var port))
+        {
+            AppendLog("Kinematics position not sent: enter a valid IPv4 address and port.");
+            return;
+        }
+
+        var payload = UdpProtocol.EncodeKinematicsTargetPosition(target);
+        await SendAsync(UdpProtocol.CreateMessage(CommandCode.KinematicsSetTargetPosition, payload), address, port);
+    }
+
+    [RelayCommand]
+    private void AdjustKinematicsPosition(string parameter)
+    {
+        var parts = parameter.Split(':');
+        if (parts.Length != 2 || !TryParseFiniteFloat(parts[1], out var adjustment))
+        {
+            KinematicsError = "Invalid kinematics adjustment.";
+            return;
+        }
+
+        var currentText = parts[0] switch
+        {
+            "X" => SetX,
+            "Y" => SetY,
+            "Z" => SetZ,
+            "Alpha" => SetAlpha,
+            "Beta" => SetBeta,
+            _ => null
+        };
+        if (currentText is null)
+        {
+            KinematicsError = "Invalid kinematics coordinate.";
+            return;
+        }
+
+        if (!TryParseFiniteFloat(currentText, out var currentValue))
+        {
+            KinematicsError = $"Set {parts[0]} must be a finite number before it can be adjusted.";
+            return;
+        }
+
+        var updatedValue = (currentValue + adjustment).ToString("0.#####", CultureInfo.InvariantCulture);
+        switch (parts[0])
+        {
+            case "X": SetX = updatedValue; break;
+            case "Y": SetY = updatedValue; break;
+            case "Z": SetZ = updatedValue; break;
+            case "Alpha": SetAlpha = updatedValue; break;
+            case "Beta": SetBeta = updatedValue; break;
+        }
+
+        KinematicsError = null;
+    }
+
+    [RelayCommand]
+    private void SetSpeedPreset(string value)
+    {
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var speed) || speed is not (25 or 50 or 75 or 100))
+        {
+            AppendLog($"Invalid speed preset: {value}");
+            return;
+        }
+
+        Speed = speed;
     }
 
     [RelayCommand]
@@ -139,6 +245,13 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (!TryGetDestination(out var address, out var port)) { AppendLog($"LED {led} update not sent: enter a valid IPv4 address and port."); return; }
         await SendAsync(UdpProtocol.CreateMessage(CommandCode.LedToggle, UdpProtocol.EncodeLedToggle(led, turnOn)), address, port);
+    }
+
+    private async Task SendMaxSpeedAsync(byte speed)
+    {
+        if (!TryGetDestination(out var address, out var port)) { AppendLog("Max speed not sent: enter a valid IPv4 address and port."); return; }
+        var payload = UdpProtocol.EncodeMotorsMaxSpeed(speed);
+        await SendAsync(UdpProtocol.CreateMessage(CommandCode.MotorsSetMaxSpeed, payload), address, port);
     }
 
     private async Task SendCommandAsync(CommandCode code)
@@ -188,6 +301,43 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         return ushort.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed) && parsed <= 0xFFF;
     }
 
+    private bool TryReadKinematicsTarget(out KinematicsTargetPositionData target)
+    {
+        target = default;
+        if (!TryParseFiniteFloat(SetX, out var x))
+        {
+            KinematicsError = "Set X must be a finite number.";
+            return false;
+        }
+        if (!TryParseFiniteFloat(SetY, out var y))
+        {
+            KinematicsError = "Set Y must be a finite number.";
+            return false;
+        }
+        if (!TryParseFiniteFloat(SetZ, out var z))
+        {
+            KinematicsError = "Set Z must be a finite number.";
+            return false;
+        }
+        if (!TryParseFiniteFloat(SetAlpha, out var alpha))
+        {
+            KinematicsError = "Set alpha must be a finite number.";
+            return false;
+        }
+        if (!TryParseFiniteFloat(SetBeta, out var beta))
+        {
+            KinematicsError = "Set beta must be a finite number.";
+            return false;
+        }
+
+        KinematicsError = null;
+        target = new KinematicsTargetPositionData(x, y, z, alpha, beta, KinematicsPrecision.Medium);
+        return true;
+    }
+
+    private static bool TryParseFiniteFloat(string value, out float parsed) =>
+        float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) && float.IsFinite(parsed);
+
     private void SetpointAt(int index, string value)
     {
         switch (index)
@@ -203,12 +353,20 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         switch (code)
         {
             case CommandCode.Telemetry:
-                var positions = UdpProtocol.DecodeTelemetry(payload.Span);
+                var telemetry = UdpProtocol.DecodeTelemetry(payload.Span);
+                var angles = telemetry.AxisAngles.Select(UdpProtocol.DecodeAngleDegrees).ToArray();
                 Dispatcher.UIThread.Post(() =>
                 {
-                    Position1 = positions[0].ToString(CultureInfo.InvariantCulture); Position2 = positions[1].ToString(CultureInfo.InvariantCulture);
-                    Position3 = positions[2].ToString(CultureInfo.InvariantCulture); Position4 = positions[3].ToString(CultureInfo.InvariantCulture);
-                    Position5 = positions[4].ToString(CultureInfo.InvariantCulture);
+                    Position1 = telemetry.AxisAngles[0].ToString(CultureInfo.InvariantCulture); Position2 = telemetry.AxisAngles[1].ToString(CultureInfo.InvariantCulture);
+                    Position3 = telemetry.AxisAngles[2].ToString(CultureInfo.InvariantCulture); Position4 = telemetry.AxisAngles[3].ToString(CultureInfo.InvariantCulture);
+                    Position5 = telemetry.AxisAngles[4].ToString(CultureInfo.InvariantCulture);
+                    CurrentX = FormatTelemetryValue(telemetry.CurrentPosition.X); CurrentY = FormatTelemetryValue(telemetry.CurrentPosition.Y);
+                    CurrentZ = FormatTelemetryValue(telemetry.CurrentPosition.Z); CurrentAlpha = FormatTelemetryValue(telemetry.CurrentOrientation.Alpha);
+                    CurrentBeta = FormatTelemetryValue(telemetry.CurrentOrientation.Beta);
+                    TargetX = FormatTelemetryValue(telemetry.TargetPosition.X); TargetY = FormatTelemetryValue(telemetry.TargetPosition.Y);
+                    TargetZ = FormatTelemetryValue(telemetry.TargetPosition.Z); TargetAlpha = FormatTelemetryValue(telemetry.TargetOrientation.Alpha);
+                    TargetBeta = FormatTelemetryValue(telemetry.TargetOrientation.Beta);
+                    ArmAngles = angles;
                 });
                 break;
             case CommandCode.InfoMessage:
@@ -236,6 +394,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     }
     private static bool IsValidPort(string value) => IsValidPort(value, out _);
     private static bool IsValidPort(string value, out int port) => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is >= 0 and <= 65535;
+    private static string FormatTelemetryValue(float value) => value.ToString("0.##", CultureInfo.InvariantCulture);
     private static bool IsValidIpv4(string value)
     {
         var parts = value.Split('.');

@@ -91,3 +91,4 @@ C:\Users\sebaw\OneDrive\Robotic arm\Software\Controll_App\Control_app_v1\Control
 C:\Users\sebaw\OneDrive\Robotic arm\Software\Controll_App\Control_app_v1\Control_app_v1\obj\Debug\net10.0\Control_app_v1.pdb
 C:\Users\sebaw\OneDrive\Robotic arm\Software\Controll_App\Control_app_v1\Control_app_v1\obj\Debug\net10.0\Control_app_v1.genruntimeconfig.cache
 C:\Users\sebaw\OneDrive\Robotic arm\Software\Controll_App\Control_app_v1\Control_app_v1\obj\Debug\net10.0\ref\Control_app_v1.dll
+C:\Users\sebaw\OneDrive\Robotic arm\Software\Controll_App\Control_app_v1\Control_app_v1\obj\Debug\net10.0\Control_app_v1.sourcelink.json
