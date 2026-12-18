@@ -1,7 +1,10 @@
+using System.Buffers.Binary;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
+using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -14,6 +17,7 @@ namespace Control_app_v1.ViewModels;
 public partial class MainViewModel : ViewModelBase, IAsyncDisposable
 {
     private readonly UdpCommunicationService _udp = new();
+    private readonly BlackBoxSerialCommunicationService _blackBox = new();
 
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private string ip = "192.168.1.1";
@@ -49,6 +53,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     [ObservableProperty] private string setZ = "0";
     [ObservableProperty] private string setAlpha = "0";
     [ObservableProperty] private string setBeta = "0";
+    [ObservableProperty] private KinematicsPrecision selectedPrecision = KinematicsPrecision.Coarse;
     [ObservableProperty] private string? kinematicsError;
     [ObservableProperty] private double[] armAngles = ArmConfiguration.DefaultAnglesDegrees.ToArray();
     [ObservableProperty] private string setpoint1 = "0";
@@ -56,25 +61,62 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     [ObservableProperty] private string setpoint3 = "0";
     [ObservableProperty] private string setpoint4 = "0";
     [ObservableProperty] private string setpoint5 = "0";
+    [ObservableProperty] private string blackBoxPort = "COM5";
+    [ObservableProperty] private string lastLogsCount = "10";
+    [ObservableProperty] private string? blackBoxPortError;
+    [ObservableProperty] private string? lastLogsCountError;
+    [ObservableProperty] private bool blackBoxConnected;
 
     private string[] Setpoints => [Setpoint1, Setpoint2, Setpoint3, Setpoint4, Setpoint5];
 
     public ObservableCollection<string> LogLines { get; } = [];
     public ObservableCollection<string> DeviceMessages { get; } = [];
+    public ObservableCollection<BlackBoxLogRow> BlackBoxLogs { get; } = [];
     public event EventHandler<string>? ErrorPopupRequested;
 
     public MainViewModel()
     {
         _udp.MessageLogged += OnMessageLogged;
         _udp.DatagramReceived += OnDatagramReceived;
+        _blackBox.MessageLogged += OnMessageLogged;
+        _blackBox.LogEntryReceived += OnBlackBoxLogEntryReceived;
         AppendLog(_udp.StartupWarning ?? $"Listening for UDP replies on local port {UdpCommunicationService.ListenPort}.");
     }
+
+    partial void OnBlackBoxPortChanged(string value) => BlackBoxPortError = null;
+    partial void OnLastLogsCountChanged(string value) =>
+        LastLogsCountError = IsValidLogCount(value) ? null : "Enter a whole number greater than 0.";
 
     partial void OnIpChanged(string value)
     {
         IpError = IsValidIpv4(value) ? null : "Enter a valid IPv4 address (four numbers from 0 to 255).";
         ConnectCommand.NotifyCanExecuteChanged();
     }
+    partial void OnSelectedPrecisionChanged(KinematicsPrecision value)
+    {
+        OnPropertyChanged(nameof(IsCoarsePrecision));
+        OnPropertyChanged(nameof(IsMediumPrecision));
+        OnPropertyChanged(nameof(IsFinePrecision));
+    }
+
+    public bool IsCoarsePrecision
+    {
+        get => SelectedPrecision == KinematicsPrecision.Coarse;
+        set { if (value) SelectedPrecision = KinematicsPrecision.Coarse; }
+    }
+
+    public bool IsMediumPrecision
+    {
+        get => SelectedPrecision == KinematicsPrecision.Medium;
+        set { if (value) SelectedPrecision = KinematicsPrecision.Medium; }
+    }
+
+    public bool IsFinePrecision
+    {
+        get => SelectedPrecision == KinematicsPrecision.Fine;
+        set { if (value) SelectedPrecision = KinematicsPrecision.Fine; }
+    }
+
     partial void OnPortChanged(string value)
     {
         PortError = IsValidPort(value) ? null : "Port must be an integer from 0 to 65535.";
@@ -105,6 +147,76 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (TryGetDestination(out var address, out var port))
             await SendAsync(UdpProtocol.CreateMessage(CommandCode.Handshake), address, port);
+    }
+
+    [RelayCommand]
+    private async Task HandshakeBlackBoxAsync()
+    {
+        try
+        {
+            _blackBox.Open(BlackBoxPort);
+            BlackBoxConnected = true;
+            BlackBoxPortError = null;
+            await SendBlackBoxCommandAsync(BlackBoxProtocol.CreateCommand(UartPcCommand.Handshake));
+        }
+        catch (Exception exception) when (IsBlackBoxConnectionException(exception))
+        {
+            BlackBoxConnected = _blackBox.IsOpen;
+            BlackBoxPortError = exception.Message;
+            AppendLog($"UART connection error: {exception.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task ReadAllBlackBoxLogsAsync()
+    {
+        if (!EnsureBlackBoxConnected())
+            return;
+
+        _blackBox.ClearPendingData();
+        await SendBlackBoxCommandAsync(BlackBoxProtocol.CreateCommand(UartPcCommand.SendLogs));
+    }
+
+    [RelayCommand]
+    private async Task ReadLastBlackBoxLogsAsync()
+    {
+        if (!EnsureBlackBoxConnected())
+            return;
+        if (!int.TryParse(LastLogsCount, NumberStyles.None, CultureInfo.InvariantCulture, out var count) || count <= 0)
+        {
+            LastLogsCountError = "Enter a whole number greater than 0.";
+            return;
+        }
+
+        LastLogsCountError = null;
+        _blackBox.ClearPendingData();
+        await SendBlackBoxCommandAsync(BlackBoxProtocol.CreateSendLogsCountCommand(count));
+    }
+
+    public async Task ClearBlackBoxLogsAsync()
+    {
+        if (!EnsureBlackBoxConnected())
+            return;
+
+        if (await SendBlackBoxCommandAsync(BlackBoxProtocol.CreateCommand(UartPcCommand.ClearLogs)))
+            BlackBoxLogs.Clear();
+    }
+
+    [RelayCommand]
+    private void FillBlackBoxWithDummyData()
+    {
+        BlackBoxLogs.Clear();
+        var timestamp = (uint)(DateTimeOffset.UtcNow - BlackBoxProtocol.Epoch).TotalSeconds;
+        AddBlackBoxLog(new BlackBoxLogEntry(1001, timestamp - 9, (byte)BlackBoxLogLevel.Debug, (byte)BlackBoxLogType.Empty, new byte[BlackBoxProtocol.DataSize]));
+        AddBlackBoxLog(new BlackBoxLogEntry(1002, timestamp - 8, (byte)BlackBoxLogLevel.Info, (byte)BlackBoxLogType.Text, CreateTextLogData("Black box connected")));
+        AddBlackBoxLog(new BlackBoxLogEntry(1003, timestamp - 7, (byte)BlackBoxLogLevel.Warn, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.H7Alarm)));
+        AddBlackBoxLog(new BlackBoxLogEntry(1004, timestamp - 6, (byte)BlackBoxLogLevel.Error, (byte)BlackBoxLogType.EmergencyStopTriggered, new byte[BlackBoxProtocol.DataSize]));
+        AddBlackBoxLog(new BlackBoxLogEntry(1005, timestamp - 5, (byte)BlackBoxLogLevel.Info, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.H7Request, 0x12)));
+        AddBlackBoxLog(new BlackBoxLogEntry(1006, timestamp - 4, (byte)BlackBoxLogLevel.Warn, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.G4Alarm)));
+        AddBlackBoxLog(new BlackBoxLogEntry(1007, timestamp - 3, (byte)BlackBoxLogLevel.Error, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.G4Request, 0x1234)));
+        AddBlackBoxLog(new BlackBoxLogEntry(1008, timestamp - 2, (byte)BlackBoxLogLevel.Debug, (byte)BlackBoxLogType.Text, CreateTextLogData("Debug event")));
+        AddBlackBoxLog(new BlackBoxLogEntry(1009, timestamp - 1, (byte)BlackBoxLogLevel.Info, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.SafetyController)));
+        AddBlackBoxLog(new BlackBoxLogEntry(1010, timestamp, (byte)BlackBoxLogLevel.Info, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.Dc24VLine)));
     }
 
     [RelayCommand]
@@ -331,7 +443,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
 
         KinematicsError = null;
-        target = new KinematicsTargetPositionData(x, y, z, alpha, beta, KinematicsPrecision.Medium);
+        target = new KinematicsTargetPositionData(x, y, z, alpha, beta, SelectedPrecision);
         return true;
     }
 
@@ -380,6 +492,78 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         }
     }
 
+    private void OnBlackBoxLogEntryReceived(object? sender, BlackBoxLogEntry entry) => AddBlackBoxLog(entry);
+
+    private void AddBlackBoxLog(BlackBoxLogEntry entry)
+    {
+        var timestamp = BlackBoxProtocol.Epoch.AddSeconds(entry.Timestamp).ToLocalTime();
+        var level = BlackBoxProtocol.GetLevelName(entry.LogLevel);
+        var background = (BlackBoxLogLevel)entry.LogLevel switch
+        {
+            BlackBoxLogLevel.Warn => new SolidColorBrush(Color.Parse("#FFFFF0B3")),
+            BlackBoxLogLevel.Error => new SolidColorBrush(Color.Parse("#FFFFC7C7")),
+            _ => new SolidColorBrush(Color.Parse("#00000000"))
+        };
+        var row = new BlackBoxLogRow(
+            timestamp.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            entry.SequenceNumber.ToString(CultureInfo.InvariantCulture),
+            level,
+            BlackBoxProtocol.GetDetails(entry),
+            background);
+
+        if (Dispatcher.UIThread.CheckAccess())
+            BlackBoxLogs.Add(row);
+        else
+            Dispatcher.UIThread.Post(() => BlackBoxLogs.Add(row));
+    }
+
+    private bool EnsureBlackBoxConnected()
+    {
+        if (_blackBox.IsOpen)
+            return true;
+
+        AppendLog("UART command not sent: click Handshake to open the serial port first.");
+        BlackBoxConnected = false;
+        return false;
+    }
+
+    private async Task<bool> SendBlackBoxCommandAsync(byte[] message)
+    {
+        try
+        {
+            await _blackBox.SendAsync(message);
+            return true;
+        }
+        catch (Exception exception) when (IsBlackBoxConnectionException(exception))
+        {
+            BlackBoxConnected = _blackBox.IsOpen;
+            AppendLog($"UART send error: {exception.Message}");
+            return false;
+        }
+    }
+
+    private static bool IsBlackBoxConnectionException(Exception exception) =>
+        exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
+            or System.ComponentModel.Win32Exception;
+
+    private static bool IsValidLogCount(string value) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count > 0;
+
+    private static byte[] CreateTextLogData(string text)
+    {
+        var data = new byte[BlackBoxProtocol.DataSize];
+        Encoding.UTF8.GetBytes(text.AsSpan(), data);
+        return data;
+    }
+
+    private static byte[] CreatePowerCutLogData(BlackBoxSourceType source, uint additionalInfo = 0)
+    {
+        var data = new byte[BlackBoxProtocol.DataSize];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, (uint)source);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(sizeof(uint)), additionalInfo);
+        return data;
+    }
+
     private bool CanSend() => TryGetDestination(out _, out _);
     private bool TryGetDestination(out IPAddress address, out int port)
     {
@@ -417,5 +601,9 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     {
         if (Dispatcher.UIThread.CheckAccess()) DeviceMessages.Add(message); else Dispatcher.UIThread.Post(() => DeviceMessages.Add(message));
     }
-    public ValueTask DisposeAsync() => _udp.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        _blackBox.Dispose();
+        await _udp.DisposeAsync();
+    }
 }
