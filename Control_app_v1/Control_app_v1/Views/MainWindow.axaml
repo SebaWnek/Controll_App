@@ -244,14 +244,14 @@
                         <Button Content="Handshake" Margin="4" Command="{Binding HandshakeBlackBoxCommand}"/>
                     </StackPanel>
                     <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding BlackBoxPortError}" Foreground="Red" FontSize="11" Margin="8,0,4,4" TextWrapping="Wrap"/>
-                    <Button Grid.Row="2" Grid.Column="1" Content="Read all logs" HorizontalAlignment="Left" Margin="8,4" Command="{Binding ReadAllBlackBoxLogsCommand}"/>
+                    <Button Grid.Row="2" Grid.Column="1" Content="Read all logs" HorizontalAlignment="Left" Margin="8,4" Click="OnReadAllBlackBoxLogsClick"/>
                     <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="4">
-                        <Button Content="Read last logs:" Margin="4" Command="{Binding ReadLastBlackBoxLogsCommand}"/>
+                        <Button Content="Read last logs:" Margin="4" Click="OnReadLastBlackBoxLogsClick"/>
                         <TextBox Width="60" Margin="4" Text="{Binding LastLogsCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                     </StackPanel>
                     <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding LastLogsCountError}" Foreground="Red" FontSize="11" Margin="8,0,4,4" TextWrapping="Wrap"/>
                     <Button Grid.Row="5" Grid.Column="1" Content="Clear logs" HorizontalAlignment="Left" Margin="8,4" Click="OnClearBlackBoxLogsClick"/>
-                    <Button Grid.Row="6" Grid.Column="1" Content="Fill with dummy data" HorizontalAlignment="Left" Margin="8,4" Command="{Binding FillBlackBoxWithDummyDataCommand}"/>
+                    <Button Grid.Row="6" Grid.Column="1" Content="Fill with dummy data" HorizontalAlignment="Left" Margin="8,4" Click="OnFillBlackBoxWithDummyDataClick"/>
                 </Grid>
             </TabItem>
         </TabControl>

@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -10,7 +11,10 @@ namespace Control_app_v1.Views;
 
 public partial class MainWindow : Window
 {
+    private const int AllBlackBoxLogsCount = 1024;
+    private static readonly TimeSpan LogReadIdleTimeout = TimeSpan.FromSeconds(1);
     private MainViewModel? _currentViewModel;
+    private LogProgressWindow? _logProgressWindow;
 
     public MainWindow()
     {
@@ -45,7 +49,81 @@ public partial class MainWindow : Window
 
     private void OnLogLinesChanged(object? sender, NotifyCollectionChangedEventArgs e) => ScrollLogToBottom();
     private void OnDeviceMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e) => ScrollDeviceMessagesToBottom();
-    private void OnBlackBoxLogsChanged(object? sender, NotifyCollectionChangedEventArgs e) => ScrollBlackBoxToBottom();
+    private void OnBlackBoxLogsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        ScrollBlackBoxToBottom();
+        if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems is not null)
+            _logProgressWindow?.AddDownloaded(e.NewItems.Count);
+    }
+
+    private async void OnReadAllBlackBoxLogsClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel viewModel)
+            return;
+
+        if (!viewModel.BlackBoxConnected)
+        {
+            await viewModel.ReadAllBlackBoxLogsCommand.ExecuteAsync(null);
+            return;
+        }
+
+        await RunLogReadWithProgressAsync(
+            AllBlackBoxLogsCount,
+            () => viewModel.ReadAllBlackBoxLogsCommand.ExecuteAsync(null));
+    }
+
+    private async void OnReadLastBlackBoxLogsClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel viewModel)
+            return;
+
+        if (!int.TryParse(viewModel.LastLogsCount, NumberStyles.None, CultureInfo.InvariantCulture, out var count) || count <= 0 ||
+            !viewModel.BlackBoxConnected)
+        {
+            await viewModel.ReadLastBlackBoxLogsCommand.ExecuteAsync(null);
+            return;
+        }
+
+        await RunLogReadWithProgressAsync(
+            count,
+            () => viewModel.ReadLastBlackBoxLogsCommand.ExecuteAsync(null));
+    }
+
+    private async void OnFillBlackBoxWithDummyDataClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel viewModel)
+            return;
+
+        await RunLogReadWithProgressAsync(
+            MainViewModel.DummyLogCount,
+            () => viewModel.FillBlackBoxWithDummyDataCommand.ExecuteAsync(null));
+    }
+
+    private async Task RunLogReadWithProgressAsync(int total, Func<Task> readLogsAsync)
+    {
+        var progressWindow = new LogProgressWindow(total);
+        _logProgressWindow = progressWindow;
+        var dialogTask = progressWindow.ShowDialog(this);
+
+        try
+        {
+            await readLogsAsync();
+            progressWindow.StartIdleTimer();
+            while (progressWindow.DownloadedCount < total &&
+                   DateTime.UtcNow - progressWindow.LastProgressAt < LogReadIdleTimeout &&
+                   !dialogTask.IsCompleted)
+            {
+                await Task.Delay(100);
+            }
+        }
+        finally
+        {
+            _logProgressWindow = null;
+            progressWindow.Close();
+        }
+
+        await dialogTask;
+    }
 
     private void ScrollLogToBottom() =>
         Dispatcher.UIThread.Post(() => LogScrollViewer.ScrollToEnd(), DispatcherPriority.Background);

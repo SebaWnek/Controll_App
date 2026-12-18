@@ -25,7 +25,34 @@ public enum BlackBoxLogType : byte
     Empty = 0,
     PowerCut = 1,
     Text = 2,
-    EmergencyStopTriggered = 3
+    EmergencyStopTriggered = 3,
+    IpAddressSetFailed = 4,
+    UdpSocketBindFailed = 5,
+    UdpSocketReceiveFailed = 6,
+    Cm7Started = 7,
+    IpAddressAcquired = 8,
+    UdpSocketCreateFailed = 9,
+    UdpServerStarted = 10,
+    UdpPeerCaptured = 11,
+    SntpServerResolved = 12,
+    SntpStartFailed = 13,
+    SntpClientStarted = 14,
+    SntpTimeUpdateFailed = 15,
+    RtcSynchronized = 16,
+    Cm4Started = 17,
+    G4I2cError = 18,
+    G4EncoderMagnetStatus = 19,
+    G4UnknownFdcanMessage = 20,
+    G4InvalidMuxChannel = 21
+}
+
+public enum G4I2cOperation : byte
+{
+    MuxSelect = 0,
+    EncoderInit = 1,
+    EncoderStatusRead = 2,
+    EncoderDebugRead = 3,
+    EncoderAngleRead = 4
 }
 
 public enum BlackBoxSourceType : uint
@@ -110,9 +137,122 @@ public static class BlackBoxProtocol
                 return GetPowerCutDetails(entry.Data.Span);
             case BlackBoxLogType.EmergencyStopTriggered:
                 return "Emergency stop triggered";
+            case BlackBoxLogType.IpAddressSetFailed:
+                return GetStatusDetails("Failed to set the IP address", entry.Data.Span);
+            case BlackBoxLogType.UdpSocketBindFailed:
+                return GetStatusDetails("UDP socket bind failed", entry.Data.Span);
+            case BlackBoxLogType.UdpSocketReceiveFailed:
+                return GetStatusDetails("UDP socket receive failed", entry.Data.Span);
+            case BlackBoxLogType.Cm7Started:
+                return "H7 CM7 network processor started";
+            case BlackBoxLogType.IpAddressAcquired:
+                return $"IP address acquired: {GetIpAddress(entry.Data.Span)}";
+            case BlackBoxLogType.UdpSocketCreateFailed:
+                return GetStatusDetails("UDP socket creation failed", entry.Data.Span);
+            case BlackBoxLogType.UdpServerStarted:
+                return entry.Data.Length >= sizeof(ushort)
+                    ? $"UDP server started on port {BinaryPrimitives.ReadUInt16LittleEndian(entry.Data.Span)}"
+                    : "UDP server started (port unavailable)";
+            case BlackBoxLogType.UdpPeerCaptured:
+                return $"UDP peer captured: {GetEndpoint(entry.Data.Span)}";
+            case BlackBoxLogType.SntpServerResolved:
+                return $"SNTP server resolved: {GetIpAddress(entry.Data.Span)}";
+            case BlackBoxLogType.SntpStartFailed:
+                return GetStatusDetails("SNTP client startup failed", entry.Data.Span);
+            case BlackBoxLogType.SntpClientStarted:
+                return "SNTP client started";
+            case BlackBoxLogType.SntpTimeUpdateFailed:
+                return GetStatusDetails("SNTP time update failed", entry.Data.Span);
+            case BlackBoxLogType.RtcSynchronized:
+                return GetSynchronizedTime(entry.Data.Span);
+            case BlackBoxLogType.Cm4Started:
+                return "H7 CM4 communication processor started";
+            case BlackBoxLogType.G4I2cError:
+                return GetG4I2cErrorDetails(entry.Data.Span);
+            case BlackBoxLogType.G4EncoderMagnetStatus:
+                return GetG4MagnetStatusDetails(entry.Data.Span);
+            case BlackBoxLogType.G4UnknownFdcanMessage:
+                return entry.Data.Length >= sizeof(uint)
+                    ? $"Unknown FDCAN message identifier 0x{BinaryPrimitives.ReadUInt32LittleEndian(entry.Data.Span):X8}"
+                    : "Unknown FDCAN message (identifier unavailable)";
+            case BlackBoxLogType.G4InvalidMuxChannel:
+                return entry.Data.Length > 0
+                    ? $"Invalid I2C multiplexer channel {entry.Data.Span[0]}"
+                    : "Invalid I2C multiplexer channel (number unavailable)";
             default:
                 return $"Unknown log type ({entry.LogType})";
         }
+    }
+
+    private static string GetStatusDetails(string description, ReadOnlySpan<byte> data) =>
+        data.Length >= sizeof(uint)
+            ? $"{description} (status 0x{BinaryPrimitives.ReadUInt32LittleEndian(data):X8})"
+            : $"{description} (status unavailable)";
+
+    private static string GetIpAddress(ReadOnlySpan<byte> data) =>
+        data.Length >= 4 ? $"{data[0]}.{data[1]}.{data[2]}.{data[3]}" : "address unavailable";
+
+    private static string GetEndpoint(ReadOnlySpan<byte> data) =>
+        data.Length >= 6
+            ? $"{GetIpAddress(data)}:{BinaryPrimitives.ReadUInt16LittleEndian(data[4..])}"
+            : "endpoint unavailable";
+
+    private static string GetSynchronizedTime(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 7)
+            return "RTC synchronized (time unavailable)";
+
+        return $"RTC synchronized to UTC: {2000 + data[6]:D4}-{data[5]:D2}-{data[4]:D2} " +
+               $"{data[2]:D2}:{data[1]:D2}:{data[0]:D2}";
+    }
+
+    private static string GetG4I2cErrorDetails(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+            return "G4 I2C operation failed (details unavailable)";
+
+        var operation = data[0] switch
+        {
+            (byte)G4I2cOperation.MuxSelect => "multiplexer channel select",
+            (byte)G4I2cOperation.EncoderInit => "encoder initialization",
+            (byte)G4I2cOperation.EncoderStatusRead => "encoder status read",
+            (byte)G4I2cOperation.EncoderDebugRead => "encoder debug read",
+            (byte)G4I2cOperation.EncoderAngleRead => "encoder angle read",
+            _ => $"unknown operation {data[0]}"
+        };
+        var status = data[3] switch
+        {
+            0 => "OK",
+            1 => "error",
+            2 => "busy",
+            3 => "timeout",
+            _ => $"status {data[3]}"
+        };
+        var halError = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
+        return $"G4 I2C {operation} failed for axis {data[1]}, mux channel {data[2]} " +
+               $"(HAL {status}, error 0x{halError:X8})";
+    }
+
+    private static string GetG4MagnetStatusDetails(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 2)
+            return "G4 encoder magnet status unavailable";
+
+        var status = data[1];
+        var conditions = new List<string>();
+        if ((status & 0x20) == 0)
+            conditions.Add("magnet not detected");
+        else
+            conditions.Add("magnet detected");
+
+        if ((status & 0x10) != 0)
+            conditions.Add("magnet too weak");
+        else if ((status & 0x08) != 0)
+            conditions.Add("magnet too strong");
+        else if ((status & 0x20) != 0)
+            conditions.Add("magnet strength OK");
+
+        return $"G4 encoder axis {data[0]}: {string.Join(", ", conditions)} (status 0x{status:X2})";
     }
 
     private static string GetPowerCutDetails(ReadOnlySpan<byte> data)

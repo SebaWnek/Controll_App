@@ -16,6 +16,8 @@ namespace Control_app_v1.ViewModels;
 
 public partial class MainViewModel : ViewModelBase, IAsyncDisposable
 {
+    public const int DummyLogCount = 100;
+
     private readonly UdpCommunicationService _udp = new();
     private readonly BlackBoxSerialCommunicationService _blackBox = new();
 
@@ -203,20 +205,28 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     }
 
     [RelayCommand]
-    private void FillBlackBoxWithDummyData()
+    private async Task FillBlackBoxWithDummyDataAsync()
     {
         BlackBoxLogs.Clear();
         var timestamp = (uint)(DateTimeOffset.UtcNow - BlackBoxProtocol.Epoch).TotalSeconds;
-        AddBlackBoxLog(new BlackBoxLogEntry(1001, timestamp - 9, (byte)BlackBoxLogLevel.Debug, (byte)BlackBoxLogType.Empty, new byte[BlackBoxProtocol.DataSize]));
-        AddBlackBoxLog(new BlackBoxLogEntry(1002, timestamp - 8, (byte)BlackBoxLogLevel.Info, (byte)BlackBoxLogType.Text, CreateTextLogData("Black box connected")));
-        AddBlackBoxLog(new BlackBoxLogEntry(1003, timestamp - 7, (byte)BlackBoxLogLevel.Warn, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.H7Alarm)));
-        AddBlackBoxLog(new BlackBoxLogEntry(1004, timestamp - 6, (byte)BlackBoxLogLevel.Error, (byte)BlackBoxLogType.EmergencyStopTriggered, new byte[BlackBoxProtocol.DataSize]));
-        AddBlackBoxLog(new BlackBoxLogEntry(1005, timestamp - 5, (byte)BlackBoxLogLevel.Info, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.H7Request, 0x12)));
-        AddBlackBoxLog(new BlackBoxLogEntry(1006, timestamp - 4, (byte)BlackBoxLogLevel.Warn, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.G4Alarm)));
-        AddBlackBoxLog(new BlackBoxLogEntry(1007, timestamp - 3, (byte)BlackBoxLogLevel.Error, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.G4Request, 0x1234)));
-        AddBlackBoxLog(new BlackBoxLogEntry(1008, timestamp - 2, (byte)BlackBoxLogLevel.Debug, (byte)BlackBoxLogType.Text, CreateTextLogData("Debug event")));
-        AddBlackBoxLog(new BlackBoxLogEntry(1009, timestamp - 1, (byte)BlackBoxLogLevel.Info, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.SafetyController)));
-        AddBlackBoxLog(new BlackBoxLogEntry(1010, timestamp, (byte)BlackBoxLogLevel.Info, (byte)BlackBoxLogType.PowerCut, CreatePowerCutLogData(BlackBoxSourceType.Dc24VLine)));
+        var entries = Enumerable.Range(0, DummyLogCount)
+            .Select(index =>
+            {
+                var type = (BlackBoxLogType)(index % ((int)BlackBoxLogType.G4InvalidMuxChannel + 1));
+                return new BlackBoxLogEntry(
+                    (uint)(1001 + index),
+                    timestamp - (uint)(DummyLogCount - index - 1),
+                    (byte)(index % 4),
+                    (byte)type,
+                    CreateDummyLogData(type, index));
+            })
+            .ToArray();
+
+        foreach (var entry in entries)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+            AddBlackBoxLog(entry);
+        }
     }
 
     [RelayCommand]
@@ -561,6 +571,71 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var data = new byte[BlackBoxProtocol.DataSize];
         BinaryPrimitives.WriteUInt32LittleEndian(data, (uint)source);
         BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(sizeof(uint)), additionalInfo);
+        return data;
+    }
+
+    private static byte[] CreateDummyLogData(BlackBoxLogType type, int index)
+    {
+        var data = new byte[BlackBoxProtocol.DataSize];
+        switch (type)
+        {
+            case BlackBoxLogType.Text:
+                return CreateTextLogData($"Sample event {index + 1}");
+            case BlackBoxLogType.PowerCut:
+                return CreatePowerCutLogData((BlackBoxSourceType)(index % 7), (uint)(0x1000 + index));
+            case BlackBoxLogType.IpAddressSetFailed:
+            case BlackBoxLogType.UdpSocketBindFailed:
+            case BlackBoxLogType.UdpSocketReceiveFailed:
+            case BlackBoxLogType.UdpSocketCreateFailed:
+            case BlackBoxLogType.SntpStartFailed:
+            case BlackBoxLogType.SntpTimeUpdateFailed:
+                BinaryPrimitives.WriteUInt32LittleEndian(data, (uint)(0x1000 + index));
+                break;
+            case BlackBoxLogType.IpAddressAcquired:
+            case BlackBoxLogType.SntpServerResolved:
+                data[0] = 192;
+                data[1] = 168;
+                data[2] = (byte)(1 + index / 254);
+                data[3] = (byte)(10 + index % 200);
+                break;
+            case BlackBoxLogType.UdpServerStarted:
+                BinaryPrimitives.WriteUInt16LittleEndian(data, (ushort)(5000 + index));
+                break;
+            case BlackBoxLogType.UdpPeerCaptured:
+                data[0] = 10;
+                data[1] = 0;
+                data[2] = (byte)(index % 255);
+                data[3] = (byte)(1 + index % 254);
+                BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(4), (ushort)(40000 + index));
+                break;
+            case BlackBoxLogType.RtcSynchronized:
+                data[0] = (byte)(index % 60);
+                data[1] = (byte)(index % 60);
+                data[2] = (byte)(index % 24);
+                data[3] = (byte)(1 + index % 7);
+                data[4] = (byte)(1 + index % 28);
+                data[5] = (byte)(1 + index % 12);
+                data[6] = 26;
+                break;
+            case BlackBoxLogType.G4I2cError:
+                data[0] = (byte)(index % 5);
+                data[1] = (byte)(1 + index % 5);
+                data[2] = (byte)(index % 8);
+                data[3] = (byte)(1 + index % 3);
+                BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), (uint)(0x2000 + index));
+                break;
+            case BlackBoxLogType.G4EncoderMagnetStatus:
+                data[0] = (byte)(1 + index % 5);
+                data[1] = (byte)(index % 2 == 0 ? 0x10 : 0x08);
+                break;
+            case BlackBoxLogType.G4UnknownFdcanMessage:
+                BinaryPrimitives.WriteUInt32LittleEndian(data, (uint)(0x300 + index));
+                break;
+            case BlackBoxLogType.G4InvalidMuxChannel:
+                data[0] = (byte)(8 + index % 8);
+                break;
+        }
+
         return data;
     }
 
