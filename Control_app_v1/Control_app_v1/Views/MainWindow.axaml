@@ -157,8 +157,6 @@
                         </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal">
-
-                    
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <Label Content="Set X:" VerticalAlignment="Center"/>
@@ -181,7 +179,10 @@
                                 <TextBox Text="{Binding SetBeta, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                             </StackPanel>
                             <TextBlock Text="{Binding KinematicsError}" Foreground="Red" Margin="4" TextWrapping="Wrap"/>
-                            <Button Content="Add Position" Margin="10" Command="{Binding AddKinematicsPositionCommand}"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Add Position" Margin="10" Command="{Binding AddKinematicsPositionCommand}"/>
+                                <Button Content="Clear Queue" Margin="10" Command="{Binding ClearKinematicsQueueCommand}"/>
+                            </StackPanel>
                         </StackPanel>
                         <StackPanel>
                             <Label Content="Precision:" VerticalAlignment="Center"/>
@@ -208,7 +209,77 @@
                 </Grid>
             </TabItem>
             <TabItem Header="Settings">
+                <Grid ColumnDefinitions="*,*">
+                    <StackPanel Grid.Column="0">
+                        <Label Content="PID" FontSize="16" FontWeight="Bold" Margin="0,5,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                            <Grid ColumnDefinitions="50,*">
+                                <Label Content="Axis 1" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" Grid.Column="1">
+                                    <Label Content="Kp:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKp1, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Label Content="Ki:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKi1, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Label Content="Kd:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKd1, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Button Content="Update" Margin="4" Command="{Binding UpdatePidParametersCommand}" CommandParameter="0"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>                        
+                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                            <Grid ColumnDefinitions="50,*">
+                                <Label Content="Axis 2" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" Grid.Column="1">
+                                    <Label Content="Kp:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKp2, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Label Content="Ki:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKi2, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Label Content="Kd:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKd2, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Button Content="Update" Margin="4" Command="{Binding UpdatePidParametersCommand}" CommandParameter="1"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>                        
+                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                            <Grid ColumnDefinitions="50,*">
+                                <Label Content="Axis 3" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" Grid.Column="1">
+                                    <Label Content="Kp:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKp3, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Label Content="Ki:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKi3, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Label Content="Kd:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKd3, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Button Content="Update" Margin="4" Command="{Binding UpdatePidParametersCommand}" CommandParameter="2"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                            <Grid ColumnDefinitions="50,*">
+                                <Label Content="Axis 4" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" Grid.Column="1">
+                                    <Label Content="Kp:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKp4, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Label Content="Ki:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKi4, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Label Content="Kd:" VerticalAlignment="Center"/>
+                                    <TextBox Width="60" Margin="4" Text="{Binding PidKd4, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <Button Content="Update" Margin="4" Command="{Binding UpdatePidParametersCommand}" CommandParameter="3"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Read All" Margin="4" Command="{Binding ReadPidParametersCommand}"/>
+                            <Button Content="Update All" Margin="4" Command="{Binding UpdateAllPidParametersCommand}"/>
+                            <Button Content="Save to flash" Margin="4" Command="{Binding SavePidParametersCommand}"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding PidParametersError}" Foreground="Red" Margin="4" TextWrapping="Wrap"/>
+                    </StackPanel>
 
+                    <StackPanel Grid.Column="1">
+                        
+                    </StackPanel>
+                </Grid>
             </TabItem>
             <TabItem Header="Black box">
                 <Grid ColumnDefinitions="*,220" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*">

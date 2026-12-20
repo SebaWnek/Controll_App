@@ -24,7 +24,7 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private string ip = "192.168.1.1";
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
-    private string port = "5000";
+    private string port = "8000";
     [ObservableProperty]
     private int speed = 10;
     [ObservableProperty] private bool greenLedOn;
@@ -63,6 +63,19 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     [ObservableProperty] private string setpoint3 = "0";
     [ObservableProperty] private string setpoint4 = "0";
     [ObservableProperty] private string setpoint5 = "0";
+    [ObservableProperty] private string pidKp1 = "0";
+    [ObservableProperty] private string pidKi1 = "0";
+    [ObservableProperty] private string pidKd1 = "0";
+    [ObservableProperty] private string pidKp2 = "0";
+    [ObservableProperty] private string pidKi2 = "0";
+    [ObservableProperty] private string pidKd2 = "0";
+    [ObservableProperty] private string pidKp3 = "0";
+    [ObservableProperty] private string pidKi3 = "0";
+    [ObservableProperty] private string pidKd3 = "0";
+    [ObservableProperty] private string pidKp4 = "0";
+    [ObservableProperty] private string pidKi4 = "0";
+    [ObservableProperty] private string pidKd4 = "0";
+    [ObservableProperty] private string? pidParametersError;
     [ObservableProperty] private string blackBoxPort = "COM5";
     [ObservableProperty] private string lastLogsCount = "10";
     [ObservableProperty] private string? blackBoxPortError;
@@ -212,11 +225,20 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         var entries = Enumerable.Range(0, DummyLogCount)
             .Select(index =>
             {
-                var type = (BlackBoxLogType)(index % ((int)BlackBoxLogType.G4InvalidMuxChannel + 1));
+                var type = (BlackBoxLogType)(index % ((int)BlackBoxLogType.Cm4FlashSettingsSaveFailed + 1));
+                var level = type switch
+                {
+                    BlackBoxLogType.Cm7QueueFlushFailed
+                        or BlackBoxLogType.Cm4PidInvalidParameters
+                        or BlackBoxLogType.Cm4PidSetpointError
+                        or BlackBoxLogType.Cm4FlashSettingsSaveFailed => (byte)BlackBoxLogLevel.Error,
+                    BlackBoxLogType.Cm4PidParametersSet => (byte)BlackBoxLogLevel.Debug,
+                    _ => (byte)(index % 4)
+                };
                 return new BlackBoxLogEntry(
                     (uint)(1001 + index),
                     timestamp - (uint)(DummyLogCount - index - 1),
-                    (byte)(index % 4),
+                    level,
                     (byte)type,
                     CreateDummyLogData(type, index));
             })
@@ -251,6 +273,9 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
 
     [RelayCommand]
     private async Task StopKinematicsAsync() => await SendCommandAsync(CommandCode.KinematicsStop);
+
+    [RelayCommand]
+    private async Task ClearKinematicsQueueAsync() => await SendCommandAsync(CommandCode.KinematicsClearQueue);
 
     [RelayCommand]
     private async Task AddKinematicsPositionAsync()
@@ -338,6 +363,40 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
     private async Task DisablePidAsync() => await SendCommandAsync(CommandCode.PidDisable);
 
     [RelayCommand]
+    private async Task ReadPidParametersAsync() => await SendCommandAsync(CommandCode.PidReadParameters);
+
+    [RelayCommand]
+    private async Task UpdatePidParametersAsync(string axisParameter)
+    {
+        if (!int.TryParse(axisParameter, NumberStyles.None, CultureInfo.InvariantCulture, out var axis) || axis is < 0 or > 3)
+        {
+            AppendLog($"Invalid PID axis: {axisParameter}");
+            return;
+        }
+
+        if (!TryReadPidParameters(axis, out var kp, out var ki, out var kd)
+            || !TryGetDestination(out var address, out var port))
+            return;
+
+        var payload = UdpProtocol.EncodePidParameters((byte)axis, kp, ki, kd);
+        await SendAsync(UdpProtocol.CreateMessage(CommandCode.PidSetParameters, payload), address, port);
+    }
+
+    [RelayCommand]
+    private async Task UpdateAllPidParametersAsync()
+    {
+        if (!TryReadAllPidParameters(out var kp, out var ki, out var kd)
+            || !TryGetDestination(out var address, out var port))
+            return;
+
+        var payload = UdpProtocol.EncodeAllPidParameters(kp, ki, kd);
+        await SendAsync(UdpProtocol.CreateMessage(CommandCode.PidSetParametersAll, payload), address, port);
+    }
+
+    [RelayCommand]
+    private async Task SavePidParametersAsync() => await SendCommandAsync(CommandCode.PidSaveParameters);
+
+    [RelayCommand]
     private void ReadSetpoints()
     {
         Setpoint1 = Position1; Setpoint2 = Position2; Setpoint3 = Position3;
@@ -399,6 +458,65 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
         if (!TryGetDestination(out var address, out var port)) { AppendLog("Setpoint not sent: enter a valid IPv4 address and port."); return; }
         var payload = UdpProtocol.EncodeSetpoint((byte)index, value);
         await SendAsync(UdpProtocol.CreateMessage(CommandCode.PidSetSetpoint, payload), address, port);
+    }
+
+    private bool TryReadPidParameters(int axis, out float kp, out float ki, out float kd)
+    {
+        kp = 0;
+        ki = 0;
+        kd = 0;
+        var values = GetPidParameters(axis);
+        if (!TryParsePidParameter(values.Kp, axis, "Kp", out kp)
+            || !TryParsePidParameter(values.Ki, axis, "Ki", out ki)
+            || !TryParsePidParameter(values.Kd, axis, "Kd", out kd))
+            return false;
+
+        PidParametersError = null;
+        return true;
+    }
+
+    private bool TryReadAllPidParameters(out float[] kp, out float[] ki, out float[] kd)
+    {
+        kp = new float[4];
+        ki = new float[4];
+        kd = new float[4];
+        for (var axis = 0; axis < 4; axis++)
+        {
+            if (!TryReadPidParameters(axis, out kp[axis], out ki[axis], out kd[axis]))
+                return false;
+        }
+        return true;
+    }
+
+    private bool TryParsePidParameter(string value, int axis, string parameter, out float parsed)
+    {
+        if (TryParseFiniteFloat(value, out parsed))
+            return true;
+
+        PidParametersError = $"Axis {axis + 1} {parameter} must be a finite number.";
+        return false;
+    }
+
+    private (string Kp, string Ki, string Kd) GetPidParameters(int axis) => axis switch
+    {
+        0 => (PidKp1, PidKi1, PidKd1),
+        1 => (PidKp2, PidKi2, PidKd2),
+        2 => (PidKp3, PidKi3, PidKd3),
+        3 => (PidKp4, PidKi4, PidKd4),
+        _ => throw new ArgumentOutOfRangeException(nameof(axis))
+    };
+
+    private void SetPidParameters(int axis, float kp, float ki, float kd)
+    {
+        var format = "R";
+        switch (axis)
+        {
+            case 0: PidKp1 = kp.ToString(format, CultureInfo.InvariantCulture); PidKi1 = ki.ToString(format, CultureInfo.InvariantCulture); PidKd1 = kd.ToString(format, CultureInfo.InvariantCulture); break;
+            case 1: PidKp2 = kp.ToString(format, CultureInfo.InvariantCulture); PidKi2 = ki.ToString(format, CultureInfo.InvariantCulture); PidKd2 = kd.ToString(format, CultureInfo.InvariantCulture); break;
+            case 2: PidKp3 = kp.ToString(format, CultureInfo.InvariantCulture); PidKi3 = ki.ToString(format, CultureInfo.InvariantCulture); PidKd3 = kd.ToString(format, CultureInfo.InvariantCulture); break;
+            case 3: PidKp4 = kp.ToString(format, CultureInfo.InvariantCulture); PidKi4 = ki.ToString(format, CultureInfo.InvariantCulture); PidKd4 = kd.ToString(format, CultureInfo.InvariantCulture); break;
+            default: throw new ArgumentOutOfRangeException(nameof(axis));
+        }
     }
 
     private bool TryReadSetpoints(out ushort[] values)
@@ -489,6 +607,15 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
                     TargetZ = FormatTelemetryValue(telemetry.TargetPosition.Z); TargetAlpha = FormatTelemetryValue(telemetry.TargetOrientation.Alpha);
                     TargetBeta = FormatTelemetryValue(telemetry.TargetOrientation.Beta);
                     ArmAngles = angles;
+                });
+                break;
+            case CommandCode.PidReadParametersResponse:
+                var pidParameters = UdpProtocol.DecodePidParameters(payload.Span);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    for (var axis = 0; axis < 4; axis++)
+                        SetPidParameters(axis, pidParameters.Kp[axis], pidParameters.Ki[axis], pidParameters.Kd[axis]);
+                    PidParametersError = null;
                 });
                 break;
             case CommandCode.InfoMessage:
@@ -634,6 +761,29 @@ public partial class MainViewModel : ViewModelBase, IAsyncDisposable
             case BlackBoxLogType.G4InvalidMuxChannel:
                 data[0] = (byte)(8 + index % 8);
                 break;
+            case BlackBoxLogType.Cm4PidInvalidParameters:
+            case BlackBoxLogType.Cm4PidParametersSet:
+                data[0] = (byte)(index % 4);
+                BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(4),
+                    BitConverter.SingleToInt32Bits(1.25f + index));
+                BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(8),
+                    BitConverter.SingleToInt32Bits(0.1f + index));
+                BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(12),
+                    BitConverter.SingleToInt32Bits(0.01f + index));
+                break;
+            case BlackBoxLogType.Cm4PidSetpointError:
+                data[0] = (byte)(index % 5);
+                BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), (uint)(0x1000 + index));
+                break;
+            case BlackBoxLogType.Cm4FlashSettingsSaveFailed:
+            {
+                var stage = (byte)(index % 6);
+                data[0] = stage;
+                data[1] = 1;
+                BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4),
+                    stage == (byte)BlackBoxFlashSettingsErrorStage.Erase ? 7U : uint.MaxValue);
+                break;
+            }
         }
 
         return data;

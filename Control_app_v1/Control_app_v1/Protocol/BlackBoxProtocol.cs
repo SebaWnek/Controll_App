@@ -43,7 +43,22 @@ public enum BlackBoxLogType : byte
     G4I2cError = 18,
     G4EncoderMagnetStatus = 19,
     G4UnknownFdcanMessage = 20,
-    G4InvalidMuxChannel = 21
+    G4InvalidMuxChannel = 21,
+    Cm7QueueFlushFailed = 22,
+    Cm4PidInvalidParameters = 23,
+    Cm4PidParametersSet = 24,
+    Cm4PidSetpointError = 25,
+    Cm4FlashSettingsSaveFailed = 26
+}
+
+public enum BlackBoxFlashSettingsErrorStage : byte
+{
+    InvalidArgument = 0,
+    Unlock = 1,
+    Erase = 2,
+    Program = 3,
+    Lock = 4,
+    Verify = 5
 }
 
 public enum G4I2cOperation : byte
@@ -179,15 +194,72 @@ public static class BlackBoxProtocol
                 return entry.Data.Length > 0
                     ? $"Invalid I2C multiplexer channel {entry.Data.Span[0]}"
                     : "Invalid I2C multiplexer channel (number unavailable)";
+            case BlackBoxLogType.Cm7QueueFlushFailed:
+                return "CM7 kinematics queue flush failed";
+            case BlackBoxLogType.Cm4PidInvalidParameters:
+                return GetPidParametersDetails("Invalid CM4 PID parameters", entry.Data.Span);
+            case BlackBoxLogType.Cm4PidParametersSet:
+                return GetPidParametersDetails("CM4 PID parameters set", entry.Data.Span);
+            case BlackBoxLogType.Cm4PidSetpointError:
+                return entry.Data.Length >= 8
+                    ? $"Invalid CM4 PID setpoint for axis {entry.Data.Span[0]}: " +
+                      $"{BinaryPrimitives.ReadUInt32LittleEndian(entry.Data.Span[4..])}"
+                    : "Invalid CM4 PID setpoint (details unavailable)";
+            case BlackBoxLogType.Cm4FlashSettingsSaveFailed:
+                return GetFlashSettingsErrorDetails(entry.Data.Span);
             default:
                 return $"Unknown log type ({entry.LogType})";
         }
+    }
+
+    private static string GetPidParametersDetails(string description, ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 16)
+            return $"{description} (details unavailable)";
+
+        var kp = ReadSingleLittleEndian(data, 4);
+        var ki = ReadSingleLittleEndian(data, 8);
+        var kd = ReadSingleLittleEndian(data, 12);
+        return $"{description} for axis {data[0]} (Kp={kp:G}, Ki={ki:G}, Kd={kd:G})";
+    }
+
+    private static string GetFlashSettingsErrorDetails(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 8)
+            return "CM4 flash settings save failed (details unavailable)";
+
+        var stage = (BlackBoxFlashSettingsErrorStage)data[0] switch
+        {
+            BlackBoxFlashSettingsErrorStage.InvalidArgument => "argument validation",
+            BlackBoxFlashSettingsErrorStage.Unlock => "unlock",
+            BlackBoxFlashSettingsErrorStage.Erase => "erase",
+            BlackBoxFlashSettingsErrorStage.Program => "program",
+            BlackBoxFlashSettingsErrorStage.Lock => "lock",
+            BlackBoxFlashSettingsErrorStage.Verify => "verification",
+            _ => $"unknown stage {data[0]}"
+        };
+        var status = data[1] switch
+        {
+            0 => "OK",
+            1 => "error",
+            2 => "busy",
+            3 => "timeout",
+            _ => $"status {data[1]}"
+        };
+        var sectorError = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
+        var details = $"CM4 flash settings save failed during {stage} (HAL {status}";
+        if (sectorError != uint.MaxValue)
+            details += $", sector {sectorError}";
+        return details + ")";
     }
 
     private static string GetStatusDetails(string description, ReadOnlySpan<byte> data) =>
         data.Length >= sizeof(uint)
             ? $"{description} (status 0x{BinaryPrimitives.ReadUInt32LittleEndian(data):X8})"
             : $"{description} (status unavailable)";
+
+    private static float ReadSingleLittleEndian(ReadOnlySpan<byte> data, int offset) =>
+        BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offset, sizeof(float))));
 
     private static string GetIpAddress(ReadOnlySpan<byte> data) =>
         data.Length >= 4 ? $"{data[0]}.{data[1]}.{data[2]}.{data[3]}" : "address unavailable";

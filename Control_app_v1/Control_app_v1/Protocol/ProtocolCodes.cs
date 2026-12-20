@@ -24,7 +24,13 @@ public enum CommandCode : byte
     KinematicsSetTargetPosition = 0x51,
     MotorsSetMaxSpeed = 0x52,
     KinematicsStop = 0x53,
-    KinematicsStart = 0x54
+    KinematicsStart = 0x54,
+    KinematicsClearQueue = 0x55,
+    PidSetParameters = 0x56,
+    PidSetParametersAll = 0x57,
+    PidReadParameters = 0x58,
+    PidReadParametersResponse = 0x59,
+    PidSaveParameters = 0x5A
 }
 
 public enum LedId : byte { Green = 0x41, Red = 0x42, Yellow = 0x43 }
@@ -49,6 +55,7 @@ public readonly record struct KinematicsTargetPositionData(
     float OrientationX,
     float OrientationY,
     KinematicsPrecision Precision);
+public readonly record struct PidParametersData(float[] Kp, float[] Ki, float[] Kd);
 
 /// <summary>Wire format defined by UDP_PROTOCOL_H.</summary>
 public static class UdpProtocol
@@ -58,6 +65,7 @@ public static class UdpProtocol
     public const int TextSize = 64;
     public const int EmergencyFlagOffset = 1;
     public const int TelemetryPayloadSize = 52;
+    public const int PidParametersPayloadSize = 48;
 
     public static byte[] CreateMessage(CommandCode code, ReadOnlySpan<byte> payload = default, bool emergency = false)
     {
@@ -94,6 +102,51 @@ public static class UdpProtocol
         for (var index = 0; index < setpoints.Count; index++)
             BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(index * 2), setpoints[index]);
         return payload;
+    }
+
+    public static byte[] EncodePidParameters(byte axis, float kp, float ki, float kd)
+    {
+        var payload = new byte[16];
+        payload[0] = axis;
+        WriteSingleLittleEndian(payload, 4, kp);
+        WriteSingleLittleEndian(payload, 8, ki);
+        WriteSingleLittleEndian(payload, 12, kd);
+        return payload;
+    }
+
+    public static byte[] EncodeAllPidParameters(
+        IReadOnlyList<float> kp,
+        IReadOnlyList<float> ki,
+        IReadOnlyList<float> kd)
+    {
+        if (kp.Count != 4 || ki.Count != 4 || kd.Count != 4)
+            throw new ArgumentException("Exactly four values are required for each PID parameter.");
+
+        var payload = new byte[PidParametersPayloadSize];
+        for (var index = 0; index < 4; index++)
+        {
+            WriteSingleLittleEndian(payload, index * sizeof(float), kp[index]);
+            WriteSingleLittleEndian(payload, (index + 4) * sizeof(float), ki[index]);
+            WriteSingleLittleEndian(payload, (index + 8) * sizeof(float), kd[index]);
+        }
+        return payload;
+    }
+
+    public static PidParametersData DecodePidParameters(ReadOnlySpan<byte> payload)
+    {
+        if (payload.Length < PidParametersPayloadSize)
+            throw new ArgumentException($"PID parameters payload must contain at least {PidParametersPayloadSize} bytes.", nameof(payload));
+
+        var kp = new float[4];
+        var ki = new float[4];
+        var kd = new float[4];
+        for (var index = 0; index < 4; index++)
+        {
+            kp[index] = ReadSingleLittleEndian(payload, index * sizeof(float));
+            ki[index] = ReadSingleLittleEndian(payload, (index + 4) * sizeof(float));
+            kd[index] = ReadSingleLittleEndian(payload, (index + 8) * sizeof(float));
+        }
+        return new PidParametersData(kp, ki, kd);
     }
 
     public static byte[] EncodeKinematicsTargetPosition(KinematicsTargetPositionData data)
